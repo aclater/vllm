@@ -34,13 +34,17 @@ jobs:
           sha256sum vllm-0.34.0-overlay.tar.gz vllm-0.34.0-overlay.patch | tee SHA256SUMS
       - name: Lay the overlay over the installed wheel
         run: |
-          site=$(python -c "import vllm, os; print(os.path.dirname(os.path.dirname(vllm.__file__)))")
+          # Ask from outside the checkout, or Python finds the source tree instead of the wheel.
+          site=$(cd /tmp && python -c "import sysconfig; print(sysconfig.get_paths()[\"purelib\"])")
+          test -f "$site/vllm/version.py"
           tar xzf vllm-0.34.0-overlay.tar.gz -C "$site"
           # The tests must import the installed package, not the source tree.
           mkdir /tmp/t && cp -r tests /tmp/t/ && rm -rf vllm
       - name: Tool parser tests (pull requests 70354 and 69704)
         working-directory: /tmp/t
-        run: python -m pytest -q -p no:cacheprovider tests/tool_parsers/test_gemma4_tool_parser.py tests/tool_use/test_gemma4_argument_types.py tests/parser/engine/test_gemma4_streaming_reasoning.py
+        run: python -m pytest -q -p no:cacheprovider tests/tool_parsers/test_gemma4_tool_parser.py tests/parser/engine/test_gemma4_streaming_reasoning.py
+      # tests/tool_use/test_gemma4_argument_types.py starts a real server with a GPU model and
+      # the speculator test needs a GPU: both are run on our own hardware, not here.
       - name: Speculator unit test (pull request 69275)
         if: always()
         working-directory: /tmp/t
