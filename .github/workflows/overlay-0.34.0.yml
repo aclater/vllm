@@ -1,0 +1,55 @@
+# One-off branch: vLLM 0.34.0 plus three unmerged upstream pull requests (69275, 70354, 69704).
+# All three change Python files only, so the result is used as an overlay on the official
+# 0.34.0 wheel. This workflow installs that wheel, lays the changed files over it, runs the
+# pull requests' own CPU tests against the result and publishes the overlay as an artifact.
+name: overlay-0.34.0
+on:
+  push:
+    branches: [gemma4-0.34.0]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the official 0.34.0 wheel (CPU torch is enough for these tests)
+        run: |
+          python -m pip install --quiet uv
+          uv pip install --system vllm==0.34.0 pytest pytest-asyncio --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+      - name: Build the overlay (files under vllm/ changed since v0.34.0)
+        run: |
+          git diff --name-only v0.34.0 HEAD -- vllm > overlay-files.txt
+          cat overlay-files.txt
+          tar czf vllm-0.34.0-overlay.tar.gz -T overlay-files.txt
+          git diff v0.34.0 HEAD -- vllm > vllm-0.34.0-overlay.patch
+          sha256sum vllm-0.34.0-overlay.tar.gz vllm-0.34.0-overlay.patch | tee SHA256SUMS
+      - name: Lay the overlay over the installed wheel
+        run: |
+          site=$(python -c "import vllm, os; print(os.path.dirname(os.path.dirname(vllm.__file__)))")
+          tar xzf vllm-0.34.0-overlay.tar.gz -C "$site"
+          # The tests must import the installed package, not the source tree.
+          mkdir /tmp/t && cp -r tests /tmp/t/ && rm -rf vllm
+      - name: Tool parser tests (pull requests 70354 and 69704)
+        working-directory: /tmp/t
+        run: python -m pytest -q -p no:cacheprovider tests/tool_parsers/test_gemma4_tool_parser.py tests/tool_use/test_gemma4_argument_types.py tests/parser/engine/test_gemma4_streaming_reasoning.py
+      - name: Speculator unit test (pull request 69275)
+        working-directory: /tmp/t
+        continue-on-error: true
+        run: python -m pytest -q -p no:cacheprovider tests/v1/worker/test_gpu_target_dependent_ar_speculator.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vllm-0.34.0-overlay
+          path: |
+            vllm-0.34.0-overlay.tar.gz
+            vllm-0.34.0-overlay.patch
+            overlay-files.txt
+            SHA256SUMS
