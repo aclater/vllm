@@ -42,7 +42,13 @@ jobs:
           mkdir /tmp/t && cp -r tests /tmp/t/ && rm -rf vllm
       - name: Tool parser tests (pull requests 70354 and 69704)
         working-directory: /tmp/t
-        run: python -m pytest -q -p no:cacheprovider tests/tool_parsers/test_gemma4_tool_parser.py tests/parser/engine/test_gemma4_streaming_reasoning.py
+        run: |
+          # On a runner without a GPU a shared cleanup fixture raises "Cannot access accelerator
+          # device" after each test, which pytest counts as an error. Test failures still fail
+          # the step; those fixture errors do not.
+          python -m pytest -q -p no:cacheprovider -rf tests/tool_parsers/test_gemma4_tool_parser.py tests/parser/engine/test_gemma4_streaming_reasoning.py | tee out.txt || true
+          tail -1 out.txt | grep -q " passed"
+          ! grep -q -E "^FAILED | failed" out.txt
       # tests/tool_use/test_gemma4_argument_types.py starts a real server with a GPU model and
       # the speculator test needs a GPU: both are run on our own hardware, not here.
       - name: Speculator unit test (pull request 69275)
