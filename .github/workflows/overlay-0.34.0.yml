@@ -24,7 +24,7 @@ jobs:
       - name: Install the official 0.34.0 wheel (CPU torch is enough for these tests)
         run: |
           python -m pip install --quiet uv
-          uv pip install --system vllm==0.34.0 pytest pytest-asyncio --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+          uv pip install --system vllm==0.34.0 pytest pytest-asyncio pytest-timeout pytest-rerunfailures pytest-forked tblib==3.1.0 --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
       - name: Build the overlay (files under vllm/ changed since v0.34.0)
         run: |
           git diff --name-only v0.34.0 HEAD -- vllm > overlay-files.txt
@@ -42,10 +42,12 @@ jobs:
         working-directory: /tmp/t
         run: python -m pytest -q -p no:cacheprovider tests/tool_parsers/test_gemma4_tool_parser.py tests/tool_use/test_gemma4_argument_types.py tests/parser/engine/test_gemma4_streaming_reasoning.py
       - name: Speculator unit test (pull request 69275)
+        if: always()
         working-directory: /tmp/t
         continue-on-error: true
         run: python -m pytest -q -p no:cacheprovider tests/v1/worker/test_gpu_target_dependent_ar_speculator.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: vllm-0.34.0-overlay
           path: |
